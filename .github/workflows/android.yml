@@ -1,39 +1,59 @@
 name: IT Lerntrainer APK
-
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
-
     steps:
       - uses: actions/checkout@v4
-
       - name: Quellcode entpacken
         run: unzip -o IT-Lerntrainer-Quellcode.zip -d projekt
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Android SDK vorbereiten
         shell: bash
         run: |
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Originalfotos herunterladen
+        run: python3 projekt/fetch_media.py
+      - name: Dauerhafte Signatur laden
+        env:
+          SIGNING_JSON: ${{ secrets.IT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, pathlib
+          raw = os.environ.get('SIGNING_JSON', '')
+          if not raw:
+              raise SystemExit('Repository-Secret IT_SIGNING_KEY fehlt.')
+          secret = json.loads(raw)
+          pw = secret['password']
+          print('::add-mask::' + pw)
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'itlerntrainer.p12'
+          path.write_bytes(base64.b64decode(secret['keystore'], validate=True))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f'IT_KEYSTORE_PATH={path}\nIT_KEYSTORE_PASSWORD={pw}\n')
+          PY
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: APK erstellen
+      - name: APK erstellen und signieren
         working-directory: projekt
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
-
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Signatur prüfen
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose projekt/app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: IT-Lerntrainer-APK
-          path: projekt/app/build/outputs/apk/debug/app-debug.apk
+          path: projekt/app/build/outputs/apk/release/app-release.apk
+      - name: Signaturdatei vom Buildserver entfernen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/itlerntrainer.p12"
