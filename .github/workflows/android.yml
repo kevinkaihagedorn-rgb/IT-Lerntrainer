@@ -20,7 +20,13 @@ jobs:
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Originalfotos herunterladen
+      - name: FFmpeg installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+      - name: Originalfotos und Videos vorbereiten
         run: python3 projekt/fetch_media.py
       - name: Dauerhafte Signatur laden
         env:
